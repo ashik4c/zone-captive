@@ -15,6 +15,7 @@ A modular, flash-wear-conscious, token-based Captive Portal for **OpenWrt 25.12+
 - **Calendar-Day Expiration**: Validity is counted in local calendar days and expires at `00:00` local router time (e.g., 5 days activated Dec 10 → expires Dec 15 at `00:00`), with clock/NTP sanity checks.
 - **Flash-Wear Protection**: Admin changes are staged in RAM (`/var/run/zone-captive/staged/`) and committed to flash in **one atomic write** on `zone-captive apply`.
 - **Modern OpenWrt Firewall (`fw4`)**: Isolated `inet zone_captive` `nftables` table (`priority filter - 5`) blocking both IPv4 & IPv6 for unauthorized devices and compatible with `flow_offloading='1'`.
+- **LuCI Admin Panel (`Network → Zone Captive`)**: Generate token batches with in-browser CSV download, directly grant/extend/reduce/rename/revoke devices (all staged in RAM until **Apply to Flash**), view live & cached clients, and manage permanent `Allow Bypass` MACs.
 
 ---
 
@@ -43,8 +44,12 @@ A modular, flash-wear-conscious, token-based Captive Portal for **OpenWrt 25.12+
 │   ├── usr/bin/token_gen.sh                   # Batch token generator CLI
 │   ├── usr/bin/zone-captive                   # Main management CLI
 │   ├── usr/lib/zone-captive/*.uc              # Core ucode modules
+│   ├── usr/share/luci/menu.d/                 # LuCI menu integration
 │   ├── usr/share/nftables.d/ruleset-post/     # fw4 nftables include
+│   ├── usr/share/rpcd/                        # rpcd ucode backend & ACLs
+│   ├── www/luci-static/resources/view/        # LuCI Admin Panel JS view
 │   └── www/zone-captive/cgi-bin/portal        # Captive Portal web UI & CGI
+├── LICENSE                                    # MIT License
 └── tests/                                     # Automated ucode test suites
 ```
 
@@ -91,6 +96,7 @@ zone-captive devices [active|expired|revoked]
 zone-captive live-scan               # Live Wi-Fi (hostapd) + DHCP + neighbor table
 zone-captive revoke <mac> --now      # Immediately revoke & disconnect a device
 zone-captive extend <mac> <days>     # Stage extending a device's expiry
+zone-captive reduce <mac> <days>     # Stage reducing a device's expiry
 zone-captive rename <mac> "New Name" # Stage renaming a device (admin-only)
 zone-captive apply                   # Commit staged RAM changes + sync firewall
 zone-captive discard                 # Discard staged RAM changes
