@@ -127,5 +127,20 @@ let dev_final = db.load_live().devices.devices[te.normalize_mac(mac1)];
 assert_eq(dev_final.name, "VIP Guest", "renamed persisted");
 assert_eq(dev_final.state, "REVOKED", "revoked persisted");
 
+// 8. Admin direct grant (no token) and reduce_device
+let mac2 = "AA:BB:CC:DD:EE:02";
+let g1 = te.grant_device(mac2, "Direct Tablet", 10, dec30_0000, true);
+assert(g1.ok && g1.staged && g1.expires_at_date == "2027-01-09", "direct grant staged (+10 days -> Jan 9)");
+
+let red1 = te.reduce_device(mac2, 3, dec30_0000, true);
+assert(red1.ok && red1.state == "ACTIVE" && red1.expires_at_date == "2027-01-06", "reduce 3 days -> Jan 6 ACTIVE");
+
+let red2 = te.reduce_device(mac2, 10, dec30_0000, true);
+assert(red2.ok && red2.state == "EXPIRED", "reduce past today marks EXPIRED");
+
+let app3 = db.apply_staged();
+assert(app3.ok && app3.changed, "direct grant + reduce applied cleanly");
+assert_eq(db.load_live().devices.devices[te.normalize_mac(mac2)].state, "EXPIRED", "reduced device persisted as EXPIRED");
+
 printf("Tests finished: %d passed, %d failed\n", passed, failed);
 exit(failed > 0 ? 1 : 0);

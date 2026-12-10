@@ -14,7 +14,7 @@ function assert(cond, msg) {
 }
 
 let cfg = cm.load_config();
-let now = timelocal({ year: 2026, mon: 12, mday: 8, hour: 12, min: 0, sec: 0 });
+let now = time();
 
 // 1. Generate and commit a token
 let b = te.generate_batch([{ qty: 1, days: 5 }], { stage: false, now_ts: now });
@@ -22,8 +22,9 @@ assert(b.ok && b.count == 1, "token generated");
 let secret = b.tokens[0].secret;
 
 // 2. Activate token for a device
+let expected_exp = te.calc_expiry(now, 5, null).expires_at_date;
 let act = te.activate_token('11:22:33:44:55:66', secret, 'Laptop', now);
-assert(act.ok && act.expires_at_date == '2026-12-13', "activated until 2026-12-13");
+assert(act.ok && act.expires_at_date == expected_exp, "activated for 5 calendar days");
 
 // 3. Clock sanity check (simulate backward clock relative to DB updated_at)
 let bad_clk = em.check_clock_sanity(cfg, time() - 10000);

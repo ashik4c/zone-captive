@@ -27,7 +27,7 @@ A modular, flash-wear-conscious, token-based Captive Portal for **OpenWrt 25.12+
 ├── dist/                                      # Built APK repo & public signing key
 │   ├── public-key.pem
 │   └── repo/
-│       ├── zone-captive-1.0.0-r2.apk
+│       ├── zone-captive-1.0.0-r9.apk
 │       ├── packages.adb
 │       └── index.json
 ├── docs/                                      # Architecture, data model, CLI, recovery docs
