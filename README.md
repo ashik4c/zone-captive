@@ -71,17 +71,55 @@ Built as a pure **`noarch` (`PKGARCH:=all`)** package—zero compiled C binaries
 
 ## Installation on OpenWrt 25.12+
 
-### 1. Copy the signing key and repo to the router (from your PC)
+### 1. Prerequisites
+Verify on your router that you are running **OpenWrt 25.12+** with `apk` and `firewall4`:
 ```sh
+cat /etc/openwrt_release
+apk --version
+which fw4 ucode uhttpd
+```
+
+### 2. Copy the Signing Key & Repository (from your PC)
+Clone this repository and copy `public-key.pem` + `dist/repo` to your router *(OpenWrt uses Dropbear SSH, so `-O` is required on modern OpenSSH `scp`)*:
+```sh
+git clone https://github.com/ashik4c/zone-captive.git
+cd zone-captive
+
 scp -O dist/public-key.pem root@192.168.1.1:/etc/apk/keys/zone-captive.pem
 scp -O -r dist/repo root@192.168.1.1:/tmp/zc-repo
 ```
 
-### 2. Install on the router
+### 3. Install the Package (on the router)
+Point `--repository` directly at `/tmp/zc-repo/packages.adb` so `apk-tools 3` verifies the repository signature:
 ```sh
 apk add --repository /tmp/zc-repo/packages.adb zone-captive
 rm -rf /tmp/zc-repo
 ```
+
+### 4. Configure & Prevent Admin Lockout (Recommended)
+1. *(Optional)* Review `/etc/config/zone-captive` if your LAN interface is not `lan` or if you use custom wireless interface names.
+2. Add your admin PC's MAC address to `bypass_macs` so it keeps permanent internet access without a token:
+   ```sh
+   zone-captive live-scan   # Find your PC's MAC address
+   uci add_list zone-captive.main.bypass_macs='aa:bb:cc:dd:ee:ff'
+   uci commit zone-captive
+   ```
+3. Generate an initial batch of tokens (staged in RAM, then committed in one atomic flash write):
+   ```sh
+   token_gen.sh --stage --csv /tmp/tokens.csv 10:5 20:15 50:30
+   zone-captive apply
+   ```
+   *(Download `/tmp/tokens.csv` to your PC before rebooting, as `/tmp` is in RAM.)*
+
+### 5. Enable, Start & Verify
+```sh
+/etc/init.d/zone-captive enable
+/etc/init.d/zone-captive start
+zone-captive status
+nft list table inet zone_captive
+```
+- **Admin Panel**: Open LuCI (`http://192.168.1.1`) → **Network → Zone Captive**.
+- **Guest Login Portal**: `http://192.168.1.1:8080/cgi-bin/portal` (unauthorized HTTP port `80` traffic is redirected automatically).
 
 ---
 
