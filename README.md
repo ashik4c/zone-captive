@@ -71,7 +71,18 @@ Built as a pure **`noarch` (`PKGARCH:=all`)** package—zero compiled C binaries
 
 ## Installation on OpenWrt 25.12+
 
-### 1. Prerequisites
+### Quick Install (Single Command on Router)
+SSH into your OpenWrt router and run:
+```sh
+wget -qO- https://raw.githubusercontent.com/ashik4c/zone-captive/main/install.sh | sh
+```
+This automatically downloads the signing key and latest `.apk` from GitHub, installs/upgrades `zone-captive`, whitelists your current SSH PC's MAC in `bypass_macs` (if empty), enables, and starts the service.
+
+---
+
+### Manual Installation
+
+#### 1. Prerequisites
 Verify on your router that you are running **OpenWrt 25.12+** with `apk` and `firewall4`:
 ```sh
 cat /etc/openwrt_release
