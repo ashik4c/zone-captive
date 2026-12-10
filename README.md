@@ -42,7 +42,7 @@ Built as a pure **`noarch` (`PKGARCH:=all`)** package—zero compiled C binaries
 ├── dist/                                      # Built APK repo & public signing key
 │   ├── public-key.pem
 │   └── repo/
-│       ├── zone-captive-1.0.0-r9.apk
+│       ├── zone-captive-1.0.0-r10.apk
 │       ├── packages.adb
 │       └── index.json
 ├── docs/                                      # Architecture, data model, CLI, recovery docs
