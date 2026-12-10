@@ -364,6 +364,86 @@ return view.extend({
 			liveTable
 		]));
 
+		// Token Management (Unused Tokens & Batches)
+		var batches = {};
+		(st.tokens || []).forEach(function(t) {
+			var bid = t.batch_id || 'unknown';
+			if (!batches[bid]) batches[bid] = { count: 0, days: {}, in_flash: true };
+			batches[bid].count++;
+			batches[bid].days[t.days] = (batches[bid].days[t.days] || 0) + 1;
+			if (!t.in_flash) batches[bid].in_flash = false;
+		});
+
+		var batchTable = E('table', { 'class': 'table', 'style': 'margin-bottom:14px;' }, [
+			E('tr', { 'class': 'tr table-titles' }, [
+				E('th', { 'class': 'th' }, _('Batch ID')),
+				E('th', { 'class': 'th' }, _('Unused Count')),
+				E('th', { 'class': 'th' }, _('Breakdown')),
+				E('th', { 'class': 'th' }, _('Storage')),
+				E('th', { 'class': 'th' }, _('Action (Staged)'))
+			])
+		]);
+		Object.keys(batches).sort().reverse().forEach(function(bid) {
+			var b = batches[bid];
+			var breakdown = Object.keys(b.days).sort(function(a, c) { return a - c; })
+				.map(function(d) { return b.days[d] + '×' + d + 'd'; }).join(', ');
+			batchTable.appendChild(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td' }, E('code', {}, bid)),
+				E('td', { 'class': 'td' }, String(b.count)),
+				E('td', { 'class': 'td' }, breakdown),
+				E('td', { 'class': 'td' }, b.in_flash ? _('Flash') : _('RAM Staged')),
+				E('td', { 'class': 'td' }, E('button', {
+					'class': 'cbi-button cbi-button-remove',
+					'click': function() {
+						callStageAction('delete_batch', '', 0, bid).then(function(res) {
+							if (res && res.ok) {
+								ui.addNotification(null, E('p', _('Batch deletion staged in RAM (' + res.removed + ' tokens). Click "Apply to Flash" to commit.')), 'info');
+								self.refreshView(root);
+							}
+						});
+					}
+				}, _('Delete Batch')))
+			]));
+		});
+
+		var tokTable = E('table', { 'class': 'table' }, [
+			E('tr', { 'class': 'tr table-titles' }, [
+				E('th', { 'class': 'th' }, _('Token ID')),
+				E('th', { 'class': 'th' }, _('Days')),
+				E('th', { 'class': 'th' }, _('Batch')),
+				E('th', { 'class': 'th' }, _('Storage')),
+				E('th', { 'class': 'th' }, _('Action (Staged)'))
+			])
+		]);
+		(st.tokens || []).slice().sort(function(a, b) {
+			return (b.created_at || 0) - (a.created_at || 0);
+		}).slice(0, 100).forEach(function(t) {
+			tokTable.appendChild(E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td' }, E('code', {}, t.id)),
+				E('td', { 'class': 'td' }, String(t.days)),
+				E('td', { 'class': 'td' }, t.batch_id || '-'),
+				E('td', { 'class': 'td' }, t.in_flash ? _('Flash') : _('RAM Staged')),
+				E('td', { 'class': 'td' }, E('button', {
+					'class': 'cbi-button cbi-button-remove',
+					'click': function() {
+						callStageAction('delete_token', '', 0, t.id).then(function(res) {
+							if (res && res.ok) {
+								ui.addNotification(null, E('p', _('Token ' + t.id + ' deletion staged in RAM. Click "Apply to Flash" to commit.')), 'info');
+								self.refreshView(root);
+							}
+						});
+					}
+				}, _('Delete')))
+			]));
+		});
+
+		wrap.appendChild(E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('Token Management (Unused Tokens)')),
+			E('div', { 'class': 'cbi-section-descr' }, _('Token secrets are hashed on the router and cannot be viewed after generation. You can inspect or delete unused tokens and batches here (staged in RAM).')),
+			batchTable,
+			tokTable
+		]));
+
 		return wrap;
 	},
 

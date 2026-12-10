@@ -142,5 +142,22 @@ let app3 = db.apply_staged();
 assert(app3.ok && app3.changed, "direct grant + reduce applied cleanly");
 assert_eq(db.load_live().devices.devices[te.normalize_mac(mac2)].state, "EXPIRED", "reduced device persisted as EXPIRED");
 
+// 9. Token management: list_tokens, delete_token, delete_batch
+let listed = te.list_tokens();
+assert_eq(length(listed), 79, "list_tokens shows 79 remaining unused tokens");
+
+let del1 = te.delete_token(listed[0].id, true);
+assert(del1.ok && del1.staged, "delete_token staged");
+assert_eq(length(te.list_tokens()), 78, "78 tokens remain after staged delete_token");
+
+let batch_id = listed[1].batch_id;
+let del_b = te.delete_batch(batch_id, true);
+assert(del_b.ok && del_b.removed == 78, "delete_batch staged all remaining tokens in batch");
+assert_eq(length(te.list_tokens()), 0, "0 tokens remain after staged delete_batch");
+
+let app4 = db.apply_staged();
+assert(app4.ok && app4.changed, "token deletions committed cleanly");
+assert_eq(length(keys(db.load_live().tokens.tokens)), 0, "live DB now has 0 unused tokens");
+
 printf("Tests finished: %d passed, %d failed\n", passed, failed);
 exit(failed > 0 ? 1 : 0);

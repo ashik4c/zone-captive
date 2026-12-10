@@ -33,6 +33,7 @@ const methods = {
 		call: function() {
 			return run_zc_ucode(`
 				import * as db from 'db';
+				import * as te from 'token_engine';
 				import * as cm from 'config_manager';
 				import * as dm from 'device_manager';
 				import * as em from 'expiration_manager';
@@ -43,6 +44,7 @@ const methods = {
 				let staged = db.load_staged_or_live();
 				let has_st = db.has_staged();
 				let scan = dm.scan_devices({ lan_dev: cfg.lan_device, wireless_ifaces: cfg.wireless_ifaces });
+				let tokens_list = te.list_tokens();
 
 				let counts = { ACTIVE: 0, EXPIRED: 0, REVOKED: 0 };
 				let devs = [];
@@ -65,6 +67,7 @@ const methods = {
 					live_unused_tokens: live ? length(keys(live.tokens.tokens)) : 0,
 					counts: counts,
 					devices: devs,
+					tokens: tokens_list,
 					live_clients: scan.ok ? values(scan.devices) : []
 				});
 			`);
@@ -108,6 +111,8 @@ const methods = {
 				else if (act == 'reduce') res = te.reduce_device(mac, days, time(), true);
 				else if (act == 'rename') res = te.rename_device(mac, name, time(), true);
 				else if (act == 'grant') res = te.grant_device(mac, name, days, time(), true);
+				else if (act == 'delete_token') res = te.delete_token(name, true);
+				else if (act == 'delete_batch') res = te.delete_batch(name, true);
 				else res = { ok: false, error: 'unknown_action' };
 				printf('%J', res);
 			`, {

@@ -499,3 +499,72 @@ export function rename_device(mac_raw, new_name_raw, now_ts, stage_only) {
 		return { ok: true, mac: mac, name: name, staged: stage_only };
 	});
 };
+
+// List all unused GENERATED tokens (comparing live vs staged)
+export function list_tokens() {
+	let live = db.load_live();
+	let staged = db.load_staged_or_live();
+	if (!staged || !staged.tokens || !staged.tokens.tokens)
+		return [];
+	let live_toks = (live && live.tokens && live.tokens.tokens) ? live.tokens.tokens : {};
+	let out = [];
+	for (let h, t in staged.tokens.tokens) {
+		push(out, {
+			id: t.id,
+			days: t.days,
+			batch_id: t.batch_id,
+			created_at: t.created_at,
+			in_flash: exists(live_toks, h)
+		});
+	}
+	return out;
+};
+
+// Delete a single unused token by token ID (staged in RAM by default)
+export function delete_token(tok_id, stage_only) {
+	stage_only = (stage_only !== false);
+	if (!tok_id || tok_id == '') return { ok: false, error: 'invalid_token_id' };
+
+	return db.with_lock(function(p) {
+		let data = stage_only ? db.load_staged_or_live(p) : db.load_live(p);
+		if (!data) return { ok: false, error: 'db_load_failed' };
+
+		let target_hash = null;
+		for (let h, t in data.tokens.tokens) {
+			if (t.id == tok_id) {
+				target_hash = h;
+				break;
+			}
+		}
+		if (!target_hash) return { ok: false, error: 'token_not_found' };
+
+		delete data.tokens.tokens[target_hash];
+		let res = stage_only ? db.save_staged(data, p) : db.commit_live(data, p);
+		if (!res.ok) return res;
+		return { ok: true, id: tok_id, staged: stage_only };
+	});
+};
+
+// Delete all unused tokens in a batch by batch_id (staged in RAM by default)
+export function delete_batch(batch_id, stage_only) {
+	stage_only = (stage_only !== false);
+	if (!batch_id || batch_id == '') return { ok: false, error: 'invalid_batch_id' };
+
+	return db.with_lock(function(p) {
+		let data = stage_only ? db.load_staged_or_live(p) : db.load_live(p);
+		if (!data) return { ok: false, error: 'db_load_failed' };
+
+		let removed = 0;
+		for (let h in keys(data.tokens.tokens)) {
+			if (data.tokens.tokens[h].batch_id == batch_id) {
+				delete data.tokens.tokens[h];
+				removed++;
+			}
+		}
+		if (removed == 0) return { ok: false, error: 'batch_not_found' };
+
+		let res = stage_only ? db.save_staged(data, p) : db.commit_live(data, p);
+		if (!res.ok) return res;
+		return { ok: true, batch_id: batch_id, removed: removed, staged: stage_only };
+	});
+};
