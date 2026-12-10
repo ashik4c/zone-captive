@@ -1,0 +1,168 @@
+#!/usr/bin/ucode -L/usr/lib/zone-captive
+// zone-captive: Management CLI
+
+import * as fs from 'fs';
+import * as db from 'db';
+import * as te from 'token_engine';
+import * as cm from 'config_manager';
+import * as dm from 'device_manager';
+import * as ac from 'access_controller';
+import * as em from 'expiration_manager';
+import * as bm from 'backup_manager';
+
+function usage() {
+	printf(`Usage: zone-captive <command> [args...]
+
+Commands:
+  status                    Show service, clock, staged, token, and device summary
+  stage-list                Show summary of pending RAM-staged changes
+  apply                     Validate and commit RAM-staged changes to flash + sync firewall
+  discard                   Discard RAM-staged changes
+  devices [state]           List devices (optional filter: active|expired|revoked)
+  live-scan                 Scan live Wi-Fi, DHCP, and neighbor devices
+  revoke <mac> [--now]      Revoke device access (staged by default, or --now)
+  extend <mac> <days>       Stage extending device expiration by <days>
+  reduce <mac> <days>       Stage reducing device expiration by <days>
+  rename <mac> <name>       Stage renaming a device (admin-only)
+  expire-run [--force]      Run idempotent expiration sweep
+  fw-sync                   Reconcile nftables ruleset with live database
+  backup [path]             Create versioned, checksummed backup archive
+  restore <archive>         Validate and restore backup archive
+  db-migrate                Run database schema migration if needed
+  purge --confirm           Delete persistent DB, backups, and config
+`);
+}
+
+let cmd = ARGV[0];
+if (!cmd || cmd == '-h' || cmd == '--help') {
+	usage();
+	exit(0);
+}
+
+let cfg = cm.load_config();
+
+if (cmd == 'status') {
+	let live = db.load_live();
+	let clk = em.check_clock_sanity(cfg);
+	let counts = { ACTIVE: 0, EXPIRED: 0, REVOKED: 0 };
+	if (live) {
+		for (let m, d in live.devices.devices) {
+			if (exists(counts, d.state)) counts[d.state]++;
+		}
+	}
+	printf("Enabled        : %s\n", cfg.enabled ? 'yes' : 'no');
+	printf("Portal         : %s (port %d on %s)\n", cfg.portal_name, cfg.portal_port, cfg.lan_device);
+	printf("Clock Sanity   : %s\n", clk.ok ? ('OK (' + clk.local_date + ' ' + clk.tz + ')') : ('WARNING: ' + clk.reason));
+	printf("Staged Changes : %s\n", db.has_staged() ? 'YES (run "zone-captive apply")' : 'none');
+	printf("Unused Tokens  : %d\n", live ? length(keys(live.tokens.tokens)) : 0);
+	printf("Devices        : %d active, %d expired, %d revoked\n", counts.ACTIVE, counts.EXPIRED, counts.REVOKED);
+} else if (cmd == 'stage-list') {
+	if (!db.has_staged()) {
+		printf("No pending staged changes in RAM.\n");
+		exit(0);
+	}
+	let st = db.load_staged_or_live();
+	printf("Pending RAM-staged state:\n");
+	printf("  Total tokens (incl. staged): %d\n", length(keys(st.tokens.tokens)));
+	printf("  Total devices (incl. staged): %d\n", length(keys(st.devices.devices)));
+} else if (cmd == 'apply') {
+	let v = cm.validate_config(cfg);
+	if (!v.ok) {
+		warn("Invalid configuration: " + join(', ', v.errors) + "\n");
+		exit(1);
+	}
+	let res = db.with_lock(function(p) { return db.apply_staged(p); });
+	if (!res.ok) {
+		warn("Apply failed: " + res.error + "\n");
+		exit(1);
+	}
+	let fw_res = ac.reconcile_firewall(cfg);
+	if (!fw_res.ok) {
+		warn("Firewall sync warning: " + (fw_res.output || fw_res.error) + "\n");
+	}
+	printf("Applied staged changes to flash (%s) and synchronized firewall.\n",
+		res.changed ? 'committed' : 'no DB changes');
+} else if (cmd == 'discard') {
+	db.discard_staged();
+	printf("Discarded RAM-staged changes.\n");
+} else if (cmd == 'devices') {
+	let filter = ARGV[1] ? uc(ARGV[1]) : null;
+	let live = db.load_live();
+	if (!live) { warn("DB load failed\n"); exit(1); }
+	printf("%-18s %-20s %-9s %-12s\n", "MAC", "NAME", "STATE", "EXPIRES");
+	printf("%-18s %-20s %-9s %-12s\n", "------------------", "--------------------", "---------", "------------");
+	for (let m, d in live.devices.devices) {
+		if (filter && d.state != filter) continue;
+		printf("%-18s %-20s %-9s %-12s\n", d.mac, substr(d.name || '', 0, 20), d.state, d.expires_at_date || '-');
+	}
+} else if (cmd == 'live-scan') {
+	let snap = dm.scan_devices({ lan_dev: cfg.lan_device, wireless_ifaces: cfg.wireless_ifaces });
+	printf("%-18s %-10s %-16s %-16s\n", "MAC", "IFACE", "STATUS", "IPv4");
+	for (let m, d in snap.devices) {
+		printf("%-18s %-10s %-16s %-16s\n", d.mac, d.wifi_iface || '-', d.status, join(',', d.ipv4));
+	}
+} else if (cmd == 'revoke') {
+	let mac = ARGV[1];
+	let now_flag = (ARGV[2] == '--now');
+	let res = te.revoke_device(mac, time(), !now_flag);
+	if (!res.ok) { warn("Error: " + res.error + "\n"); exit(1); }
+	if (now_flag) ac.revoke_mac(res.mac);
+	printf("Device %s revoked (%s).\n", res.mac, res.staged ? 'staged in RAM' : 'committed & dropped from firewall');
+} else if (cmd == 'extend') {
+	let mac = ARGV[1];
+	let days = int(ARGV[2] || 0);
+	let res = te.extend_device(mac, days, time(), true);
+	if (!res.ok) { warn("Error: " + res.error + "\n"); exit(1); }
+	printf("Staged extension for %s -> %s (run 'zone-captive apply').\n", res.mac, res.expires_at_date);
+} else if (cmd == 'reduce') {
+	let mac = ARGV[1];
+	let days = int(ARGV[2] || 0);
+	let res = te.reduce_device(mac, days, time(), true);
+	if (!res.ok) { warn("Error: " + res.error + "\n"); exit(1); }
+	printf("Staged reduction for %s -> %s (%s) (run 'zone-captive apply').\n", res.mac, res.expires_at_date, res.state);
+} else if (cmd == 'rename') {
+	let mac = ARGV[1];
+	let name = ARGV[2];
+	let res = te.rename_device(mac, name, time(), true);
+	if (!res.ok) { warn("Error: " + res.error + "\n"); exit(1); }
+	printf("Staged rename for %s -> '%s' (run 'zone-captive apply').\n", res.mac, res.name);
+} else if (cmd == 'expire-run') {
+	let force = (ARGV[1] == '--force');
+	let res = em.run_expiration(cfg, time(), force);
+	if (!res.ok) {
+		printf("Expiration skipped: %s\n", res.reason || res.error);
+		exit(res.paused ? 0 : 1);
+	}
+	printf("Expiration complete: %d devices expired.\n", res.count);
+} else if (cmd == 'fw-sync') {
+	let v = cm.validate_config(cfg);
+	if (!v.ok) { warn("Invalid config: " + join(', ', v.errors) + "\n"); exit(1); }
+	let res = ac.reconcile_firewall(cfg);
+	if (!res.ok) { warn("Firewall sync failed: " + (res.output || res.error) + "\n"); exit(1); }
+	printf("Firewall synchronized.\n");
+} else if (cmd == 'backup') {
+	let res = bm.create_backup(ARGV[1], cfg);
+	if (!res.ok) { warn("Backup failed: " + res.error + "\n"); exit(1); }
+	printf("Backup created: %s\n", res.path);
+} else if (cmd == 'restore') {
+	let res = bm.restore_backup(ARGV[1]);
+	if (!res.ok) { warn("Restore failed: " + res.error + "\n"); exit(1); }
+	printf("Backup restored successfully. Run 'zone-captive fw-sync' or restart service.\n");
+} else if (cmd == 'db-migrate') {
+	let res = db.with_lock(function(p) { return db.migrate_if_needed(p); });
+	if (!res.ok) { warn("Migration failed: " + res.error + "\n"); exit(1); }
+	printf("Database schema up to date.\n");
+} else if (cmd == 'purge') {
+	if (ARGV[1] != '--confirm') {
+		warn("Refusing to purge without --confirm\n");
+		exit(1);
+	}
+	ac.reconcile_firewall({ enabled: false });
+	let p = fs.popen('rm -rf /etc/zone-captive /etc/config/zone-captive /var/run/zone-captive', 'r');
+	if (p) p.close();
+	printf("Purged all zone-captive data and configuration.\n");
+} else {
+	warn("Unknown command: " + cmd + "\n");
+	usage();
+	exit(1);
+}

@@ -1,0 +1,13 @@
+{
+	"admin/network/zone-captive": {
+		"title": "Zone Captive",
+		"order": 65,
+		"action": {
+			"type": "view",
+			"path": "zone-captive/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-zone-captive" ]
+		}
+	}
+}

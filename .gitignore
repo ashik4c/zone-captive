@@ -1,0 +1,10 @@
+# Private signing keys must never be committed
+*private*.pem
+*.key
+
+# Temporary & SDK artifacts
+*.tmp
+*.tar.gz
+*.tar.zst
+openwrt-sdk*/
+.DS_Store

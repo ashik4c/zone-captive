@@ -1,0 +1,143 @@
+#!/usr/bin/ucode -L/usr/lib/zone-captive
+// zone-captive: Captive Portal Web UI & CGI Handler
+// Served by dedicated uhttpd on portal_port (default 8080)
+
+import * as fs from 'fs';
+import * as cm from 'config_manager';
+import * as ae from 'auth_engine';
+
+function html_esc(s) {
+	if (s == null) return '';
+	s = '' + s;
+	s = replace(s, /&/g, '&amp;');
+	s = replace(s, /</g, '&lt;');
+	s = replace(s, />/g, '&gt;');
+	s = replace(s, /"/g, '&quot;');
+	s = replace(s, /'/g, '&#39;');
+	return s;
+}
+
+function url_decode(s) {
+	s = replace(s || '', /\+/g, ' ');
+	return replace(s, /%([0-9A-Fa-f]{2})/g, function(m, hex) {
+		return chr(hex(hex));
+	});
+}
+
+function parse_form(body) {
+	let out = {};
+	for (let pair in split(body || '', '&')) {
+		let eq = index(pair, '=');
+		if (eq > 0) {
+			let k = url_decode(substr(pair, 0, eq));
+			let v = url_decode(substr(pair, eq + 1));
+			out[k] = v;
+		}
+	}
+	return out;
+}
+
+function render_page(title, body_html) {
+	printf("Content-Type: text/html; charset=utf-8\r\n");
+	printf("Cache-Control: no-store, no-cache, must-revalidate\r\n\r\n");
+	printf(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%s</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;padding:16px}
+.card{width:100%%;max-width:400px;background:#1e293b;border:1px solid #334155;border-radius:14px;padding:28px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+h1{margin:0 0 8px;font-size:1.35rem}
+p.sub{margin:0 0 20px;color:#94a3b8;font-size:.9rem}
+label{display:block;margin:14px 0 6px;font-size:.85rem;color:#cbd5e1}
+input{width:100%%;padding:11px 12px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#f8fafc;font-size:1rem}
+button{width:100%%;margin-top:20px;padding:12px;border:0;border-radius:8px;background:#3b82f6;color:#fff;font-size:1rem;font-weight:600;cursor:pointer}
+button:hover{background:#2563eb}
+.err{background:#7f1d1d;border:1px solid #ef4444;color:#fecaca;padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:.9rem}
+.ok{background:#14532d;border:1px solid #22c55e;color:#bbf7d0;padding:12px;border-radius:8px;margin-bottom:14px}
+.meta{font-size:.82rem;color:#94a3b8;margin-top:16px;text-align:center}
+</style>
+</head>
+<body>
+<div class="card">
+%s
+</div>
+</body>
+</html>`, html_esc(title), body_html);
+}
+
+let cfg = cm.load_config();
+let method = getenv('REQUEST_METHOD') || 'GET';
+let http_host = getenv('HTTP_HOST') || '';
+let expected_host = sprintf('%s:%d', cfg.lan_ip, cfg.portal_port);
+let script_name = getenv('SCRIPT_NAME') || '';
+
+// Redirect external HTTP captive-portal probes (or root 404) directly to /cgi-bin/portal
+if (method != 'POST' && (http_host != expected_host || script_name != '/cgi-bin/portal')) {
+	printf("Status: 302 Found\r\n");
+	printf("Location: http://%s/cgi-bin/portal\r\n", expected_host);
+	printf("Cache-Control: no-store, no-cache, must-revalidate\r\n\r\n");
+	exit(0);
+}
+
+let remote_ip = getenv('REMOTE_ADDR') || '';
+let ctx = ae.get_client_context(remote_ip, cfg);
+
+if (method == 'POST') {
+	let clen = int(getenv('CONTENT_LENGTH') || 0);
+	let body = (clen > 0 && clen < 4096) ? fs.stdin.read(clen) : '';
+	let form = parse_form(body);
+	let res = ae.authenticate(remote_ip, form.token, form.name, cfg);
+
+	if (res.ok) {
+		let msg = res.extended
+			? sprintf('Access extended by %d days.', res.days_added)
+			: 'Internet access granted.';
+		render_page(cfg.portal_name, sprintf(
+			'<h1>Connected</h1><div class="ok">%s</div><p class="sub">Welcome, <b>%s</b>.<br>Valid until: <b>%s</b> (00:00)</p><p class="meta">You may now close this window and browse the internet.</p>',
+			html_esc(msg), html_esc(res.name), html_esc(res.expires_at_date)
+		));
+		exit(0);
+	}
+
+	// Re-render form with error
+	let err_html = sprintf('<div class="err">%s</div>', html_esc(res.message));
+	let name_field = (ctx.ok && ctx.known)
+		? sprintf('<p class="sub">Welcome back, <b>%s</b>. Enter a new token to %s.</p>',
+			html_esc(ctx.name), ctx.authorized ? 'extend your access' : 'reconnect')
+		: '<label for="name">Your Name</label><input id="name" name="name" type="text" required maxlength="64" autocomplete="name">';
+
+	render_page(cfg.portal_name, sprintf(
+		'<h1>%s</h1>%s<form method="POST" action="/cgi-bin/portal">%s<label for="token">Access Token</label><input id="token" name="token" type="text" required maxlength="32" autocomplete="off" autocapitalize="characters"><button type="submit">Connect</button></form>',
+		html_esc(cfg.portal_name), err_html, name_field
+	));
+	exit(0);
+}
+
+// GET request
+if (!ctx.ok) {
+	render_page(cfg.portal_name, sprintf(
+		'<h1>%s</h1><div class="err">Device not yet detected on Wi-Fi. Please wait a few seconds and refresh.</div>',
+		html_esc(cfg.portal_name)
+	));
+	exit(0);
+}
+
+let intro_html = '';
+if (ctx.authorized) {
+	intro_html = sprintf('<div class="ok">Your device (<b>%s</b>) is currently active until <b>%s</b>.</div>',
+		html_esc(ctx.name), html_esc(ctx.expires_at_date));
+}
+
+let name_field = ctx.known
+	? sprintf('<p class="sub">Device: <b>%s</b> (%s). Enter a token to %s.</p>',
+		html_esc(ctx.name), html_esc(ctx.mac), ctx.authorized ? 'extend your access' : 'activate access')
+	: '<p class="sub">Enter your name and access token to connect.</p><label for="name">Your Name</label><input id="name" name="name" type="text" required maxlength="64" autocomplete="name">';
+
+render_page(cfg.portal_name, sprintf(
+	'<h1>%s</h1>%s<form method="POST" action="/cgi-bin/portal">%s<label for="token">Access Token</label><input id="token" name="token" type="text" required maxlength="32" autocomplete="off" autocapitalize="characters"><button type="submit">Connect</button></form>',
+	html_esc(cfg.portal_name), intro_html, name_field
+));

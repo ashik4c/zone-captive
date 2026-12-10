@@ -1,0 +1,17 @@
+{
+	"luci-app-zone-captive": {
+		"description": "Grant access to Zone Captive Portal administration",
+		"read": {
+			"ubus": {
+				"luci.zone-captive": [ "status" ]
+			},
+			"uci": [ "zone-captive" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.zone-captive": [ "generate_tokens", "stage_action", "apply", "discard", "bypass_mac" ]
+			},
+			"uci": [ "zone-captive" ]
+		}
+	}
+}

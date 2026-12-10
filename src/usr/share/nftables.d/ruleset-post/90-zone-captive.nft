@@ -1,0 +1,7 @@
+# zone-captive fw4 ruleset-post include (populated dynamically by zone-captive service)
+# Placeholder ensures fw4 reload keeps the isolated table structure ready.
+table inet zone_captive {
+	set allowed_macs {
+		type ether_addr
+	}
+}

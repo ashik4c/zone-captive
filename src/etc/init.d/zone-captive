@@ -1,0 +1,40 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	local enabled portal_port
+	config_load zone-captive
+	config_get_bool enabled main enabled 1
+	[ "$enabled" -eq 1 ] || return 0
+	config_get portal_port main portal_port 8080
+
+	mkdir -p /var/run/zone-captive/staged
+
+	# Reconcile missed expirations and sync nftables before granting access
+	/usr/bin/zone-captive db-migrate >/dev/null 2>&1 || true
+	/usr/bin/zone-captive expire-run >/dev/null 2>&1 || true
+	/usr/bin/zone-captive fw-sync >/dev/null 2>&1 || true
+
+	# Dedicated uhttpd instance for Captive Portal
+	procd_open_instance portal
+	procd_set_param command /usr/sbin/uhttpd -f \
+		-p "0.0.0.0:${portal_port}" \
+		-p "[::]:${portal_port}" \
+		-h /www/zone-captive \
+		-x /cgi-bin \
+		-E /cgi-bin/portal \
+		-t 30 -T 15
+	procd_set_param respawn
+	procd_close_instance
+}
+
+stop_service() {
+	nft delete table inet zone_captive 2>/dev/null || true
+}
+
+reload_service() {
+	/usr/bin/zone-captive fw-sync >/dev/null 2>&1 || true
+}

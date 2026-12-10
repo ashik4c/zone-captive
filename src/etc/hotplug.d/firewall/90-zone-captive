@@ -1,0 +1,4 @@
+#!/bin/sh
+# Reconcile zone-captive nftables sets whenever firewall4 reloads
+[ "$ACTION" = "reload" ] || [ "$ACTION" = "restart" ] || exit 0
+/usr/bin/zone-captive fw-sync >/dev/null 2>&1 || true
