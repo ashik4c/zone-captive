@@ -2,6 +2,20 @@
 
 A modular, flash-wear-conscious, token-based Captive Portal for **OpenWrt 25.12+** (`firewall4` / `nftables`, `ucode`, `uhttpd`, `apk-tools 3`).
 
+Built as a pure **`noarch` (`PKGARCH:=all`)** package—zero compiled C binaries—so the same `.apk` runs across **all OpenWrt 25.12+ architectures** (`aarch64`, `arm`, `x86_64`, `mips`, `mipsel`, `riscv64`, etc.).
+
+---
+
+## Platform Compatibility
+
+| Platform / Firmware | Supported | Notes |
+| :--- | :---: | :--- |
+| **OpenWrt 25.12+** (`aarch64`, `x86_64`, `arm`, `mips*`, `riscv64`) | Yes | Uses `apk-tools 3`, `firewall4`, `nftables`, `ucode`, `uhttpd` |
+| **OpenWrt ≤ 24.10** (`opkg` / `fw3` / `iptables`) | No | Requires `apk` and `firewall4` (`nftables`) |
+| **MikroTik RouterOS / Stock Vendor Firmware** | No | Only supported if flashed with OpenWrt 25.12+ |
+
+- **Network & Radio Agnostic**: Works with single or multiple Wi-Fi interfaces (`phy0-ap0`, `phy1-ap0`, guest VLAN/bridges) and wired LAN ports via `/etc/config/zone-captive`.
+
 ---
 
 ## Key Features
@@ -108,10 +122,10 @@ zone-captive discard                 # Discard staged RAM changes
 
 1. Edit source files under `src/`.
 2. Bump `PKG_VERSION` or `PKG_RELEASE` in `packaging/openwrt/zone-captive/Makefile`.
-3. Rebuild the signed `.apk` using the OpenWrt SDK:
+3. Rebuild the signed `.apk` using **any** OpenWrt 25.12+ SDK (outputs `arch: noarch`):
    ```sh
    rm -f dist/repo/zone-captive-*.apk
-   ./build_apk.sh /tmp/openwrt-sdk
+   ./build_apk.sh /path/to/openwrt-sdk
    ```
 4. Copy `dist/repo` to the router and upgrade (your `/etc/config/zone-captive` and `/etc/zone-captive/db/` are preserved):
    ```sh
